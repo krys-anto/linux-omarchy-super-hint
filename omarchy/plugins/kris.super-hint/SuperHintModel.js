@@ -525,6 +525,11 @@ function monitorFactor(logicalHeight) {
   return Math.min(1.33, Math.max(0.85, h / 1080))
 }
 
+// A theme font size at the monitor's factor: whole pixels, never below 1 (as
+// the shell's fontPx). SuperHint.f hands it to every piece.
+function fontAt(size, factor) {
+  return Math.max(1, Math.round(size * factor))
+}
 
 function sideColumns(count) { return count <= 3 ? 1 : 2 }
 function navColumns(count) { return count <= 3 ? 1 : (count <= 6 ? 2 : 3) }
@@ -569,6 +574,7 @@ if (typeof module !== "undefined") {
     serialiseHistory: serialiseHistory,
     parseHistory: parseHistory,
     monitorFactor: monitorFactor,
+    fontAt: fontAt,
     MODIFIERS: MODIFIERS,
     MOD_ALIASES: MOD_ALIASES,
     fitColumns: fitColumns,

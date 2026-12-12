@@ -90,9 +90,8 @@ Item {
   function s(px) { return Style.space(px * root.factor) }
 
   // f: a theme font size (Style.font.*, so a theme's own font sizes still
-  // apply) at the monitor's size, in whole pixels and never below 1, as the
-  // shell's fontPx.
-  function f(size) { return Math.max(1, Math.round(size * root.factor)) }
+  // apply) at the monitor's size, by SuperHintModel.fontAt.
+  function f(size) { return Model.fontAt(size, root.factor) }
 
   // Columns per panel, measured from the panels themselves (HintPanel.widthFor).
   readonly property int panelGap: s(10)

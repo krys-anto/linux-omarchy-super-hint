@@ -192,6 +192,13 @@ test("size follows the monitor, within limits", () => {
   assert.equal(Model.monitorFactor(0), 1)
 })
 
+test("font sizes follow the monitor in whole pixels, never below 1", () => {
+  assert.equal(Model.fontAt(13, 1), 13)
+  assert.equal(Model.fontAt(13, 1.33), 17)
+  assert.equal(Model.fontAt(11, 0.85), 9)
+  assert.equal(Model.fontAt(0.4, 0.85), 1)
+})
+
 test("the Hyprland side has the same modifiers and aliases", () => {
   // hypr/super-hint.lua keeps its own copy (Lua can't read this file); its
   // names, bits, order and aliases must match the model's.
