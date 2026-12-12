@@ -1,186 +1,178 @@
--- Bare-Super hint overlay, submap-based.
+-- Super Hint, Hyprland side.
 --
--- Entering/exiting the "super_hint" submap is a real Hyprland native bind
--- (hl.bind on the Super_L/Super_R keysym), not a raw event observer -- this
--- sidesteps every interference issue found while debugging the
--- input.keyboard.key approach (confirmed live: a raw hook reacting to keys
--- alongside Hyprland's own concurrent top-level dispatch corrupted
--- movefocus; this never runs two independent handlers against the same
--- keystroke).
+-- Loaded from ~/.config/hypr/hyprland.lua by the lines in
+-- hypr/hyprland-line.lua (install.sh prints them; uninstall.sh removes them).
+-- Their require_optional skips quietly when this file is missing (repo moved,
+-- uninstalled), where a plain require would stop the whole config loading.
 --
--- Curated shortcuts (see super-hint-patch.lua, loaded earlier) are flagged
--- submap_universal, so they keep firing via Hyprland's own normal dispatch
--- while this submap is active -- nothing here re-executes any command.
--- Everything else is inert while Super is held, by ordinary submap
--- semantics (only explicitly-bound or universal keys respond).
+-- It only reports facts, as Hyprland custom events, which reach the
+-- kris.super-hint shell plugin in order on Hyprland's event socket as
+-- "custom>>superhint>>...":
 --
--- The overlay's show/hide is driven by the "keybinds.submap" event, not by
--- input.keyboard.key, so it only reacts to actual submap transitions, not
--- every raw keystroke.
-
--- Exit bind for Escape lives INSIDE the submap definition -- a bind
--- declared outside it is global-scope and, like any non-universal bind, is
--- unreachable once "super_hint" is the active submap.
+--   superhint>>held>>SUPER,SHIFT            Super is held, with these modifiers
+--   superhint>>up                           Super was let go
+--   superhint>>ran>>MODMASK>>KEY>>TEXT      a Super binding ran (its description
+--                                           last, so ">>" inside it is harmless)
 --
--- Super's own release is NOT handled the same way: a { release = true }
--- bind placed inside the submap for Super_L/Super_R never fired (confirmed
--- live -- hyprctl submap stayed stuck on "super_hint" after releasing
--- Super, with no way found to make a submap-scoped release bind work for
--- the same key that entered the submap). Instead it's detected via a
--- narrow input.keyboard.key hook watching only Super's own XKB keycodes
--- (133/134, evdev + 8) -- the same pattern already confirmed to cause zero
--- dispatch interference when it does nothing but track Super's state -- and
--- resets the submap with a direct, native hl.dispatch call (not
--- hl.exec_cmd/hl.timer, which are what caused interference earlier; a bare
--- dispatch is a first-class Hyprland operation with no process spawn).
-hl.define_submap("super_hint", function()
-  hl.bind("ESCAPE", hl.dsp.submap("reset"))
-end)
+-- It never consumes a key and never runs anything but those events: no
+-- submap, no process per key (v1's show/hide scripts raced each other and
+-- left the hint stuck open).
 
-hl.bind("Super_L", hl.dsp.submap("super_hint"))
-hl.bind("Super_R", hl.dsp.submap("super_hint"))
+require("default.hypr.helpers")
 
--- Temporary debug logging while investigating a "sometimes stuck open"
--- report. Remove once resolved.
-local log_path = os.getenv("HOME") .. "/.cache/super-hint-debug.log"
-local log_seq = 0
-local function log(msg)
-  log_seq = log_seq + 1
-  local f = io.open(log_path, "a")
-  if f then
-    f:write(string.format("#%04d %s lua %s\n", log_seq, os.date("%H:%M:%S"), msg))
-    f:close()
-  end
-end
-
--- Confirmed live root cause of "sometimes stuck open": fire() spawns each
--- show/hide as an independent background process with no ordering
--- guarantee between them. A duplicate "show" (from the same double-firing
--- behavior confirmed for Super, apparently shared by modifier keys) can
--- finish its IPC round-trip AFTER a "hide" that was fired later, silently
--- reopening the overlay. Fixed with a monotonic sequence number: written
--- synchronously the instant each fire() is issued (so it reflects true
--- issue order regardless of background scheduling), and checked by the
--- show/hide script itself before acting -- a call superseded by a later
--- one detects it and skips, regardless of real-world completion timing.
-local seq_path = os.getenv("HOME") .. "/.cache/super-hint-seq"
-local last_key_path = os.getenv("HOME") .. "/.cache/super-hint-last-key"
-local seq = 0
-local function fire(cmd)
-  seq = seq + 1
-  local f = io.open(seq_path, "w")
-  if f then f:write(tostring(seq)); f:close() end
-  log("fire[" .. seq .. "]: " .. cmd)
-  os.execute("SUPER_HINT_SEQ=" .. seq .. " " .. cmd .. " >/dev/null 2>&1 &")
-end
-
--- Live "keys held" readout: track Shift/Ctrl/Alt (XKB keycodes, evdev + 8)
--- the same narrow way Super's own release is tracked, and re-summon with
--- the current set whenever one of them changes while the hint is open.
--- This is safe for the same reason tracking Super's release is safe: none
--- of these, held alone alongside Super with no third key, has any
--- competing native dispatch of its own to race against -- every real bind
--- needs an actual letter/action key too, which this never reacts to.
-local SUPER_L = 133
-local SUPER_R = 134
-
-local MOD_KEYCODES = {
-  [50] = "SHIFT", [62] = "SHIFT",   -- Left/Right Shift
-  [37] = "CTRL",  [105] = "CTRL",   -- Left/Right Ctrl
-  [64] = "ALT",   [108] = "ALT",    -- Left/Right Alt
+-- The four modifiers, once: Hyprland's mask bit, the XKB keycodes (evdev + 8)
+-- of the keys, and their keysyms. Super first; the others in the order "held"
+-- lists them.
+local MODIFIERS = {
+  { name = "SUPER", bit = 64, keycodes = { 133, 134 }, keysyms = { "Super_L", "Super_R" } },
+  { name = "SHIFT", bit = 1, keycodes = { 50, 62 }, keysyms = { "Shift_L", "Shift_R" } },
+  { name = "CTRL", bit = 4, keycodes = { 37, 105 }, keysyms = { "Control_L", "Control_R" } },
+  { name = "ALT", bit = 8, keycodes = { 64, 108 }, keysyms = { "Alt_L", "Alt_R" } },
 }
-local MOD_ORDER = { "SHIFT", "CTRL", "ALT" }
-local held = { SHIFT = false, CTRL = false, ALT = false }
 
-local function held_mods_args()
-  local out = {}
-  for _, name in ipairs(MOD_ORDER) do
-    if held[name] then table.insert(out, name) end
-  end
-  return table.concat(out, " ")
+-- Other spellings of a modifier's name in configs (as SuperHintModel.js has them).
+local ALIASES = { CONTROL = "CTRL" }
+
+local BY_NAME = {}       -- name -> its entry above
+local MODIFIER_BITS = {} -- name or alias -> bit
+local WATCHED = {}       -- keycodes of the four; no other key is looked at
+for _, modifier in ipairs(MODIFIERS) do
+  BY_NAME[modifier.name] = modifier
+  MODIFIER_BITS[modifier.name] = modifier.bit
+  for _, keycode in ipairs(modifier.keycodes) do WATCHED[keycode] = true end
+end
+for alias, name in pairs(ALIASES) do MODIFIER_BITS[alias] = MODIFIER_BITS[name] end
+
+local function send(data)
+  hl.dispatch(hl.dsp.event("superhint>>" .. data))
 end
 
--- The overlay's show/hide is driven by the "keybinds.submap" event, which
--- only fires on actual submap transitions, not every raw keystroke.
---
--- `held` is reset here on every fresh entry, not just declared once at
--- startup: if Super is released before a modifier held alongside it (e.g.
--- Alt), that modifier's own release event fires after we've already left
--- the submap, so the tracking hook below (gated on being inside the
--- submap) never sees it and it would otherwise stay stuck "held" into the
--- next press -- confirmed live as a real bug (readout kept showing ALT
--- when only Ctrl was actually down).
-hl.on("keybinds.submap", function()
-  local sub = hl.get_current_submap()
-  log("keybinds.submap event, current=" .. tostring(sub))
-  if sub == "super_hint" then
-    held.SHIFT = false
-    held.CTRL = false
-    held.ALT = false
-    fire("omarchy-super-hint-show")
-  else
-    fire("omarchy-super-hint-hide")
-  end
-end)
+-- ---------------------------------------------------------------- held keys
 
--- The previous "safety net" queried hl.is_key_down("Super_L"/"Super_R") to
--- double check Super's real state. Confirmed live via logging that this is
--- itself unreliable: is_key_down still reported Super as held DURING the
--- handling of Super's own state=0 (release) event for that same key --
--- Hyprland hadn't yet committed the state update at the point our
--- synchronous callback ran for that event, so the query returned stale
--- (pre-release) data. Fixed by never querying is_key_down at all: track
--- Super's state ourselves from the `state` param of ITS OWN events, which
--- is authoritative for that event, and use our own flag everywhere instead.
-local super_down = false
+local down = {}
+local super_sent = false
+local last_sent = ""
 
-local function exit_if_super_released(reason)
-  local sub = hl.get_current_submap()
-  if sub == "super_hint" and not super_down then
-    log("exit_if_super_released(" .. reason .. "): submap=" .. sub .. " super_down=" .. tostring(super_down) .. " -> DISPATCHING RESET")
-    hl.dispatch(hl.dsp.submap("reset"))
-  elseif sub == "super_hint" then
-    log("exit_if_super_released(" .. reason .. "): submap=" .. sub .. " super_down=" .. tostring(super_down) .. " -> still held, no-op")
+local function held_set(is_down)
+  local names = { "SUPER" }
+  for i = 2, #MODIFIERS do
+    if is_down(MODIFIERS[i].name) then names[#names + 1] = MODIFIERS[i].name end
   end
+  return table.concat(names, ",")
 end
 
+local function name_down(name)
+  for _, keycode in ipairs(BY_NAME[name].keycodes) do
+    if down[keycode] then return true end
+  end
+  return false
+end
+
+-- Each key event arrives twice (seen live), and Shift, Ctrl and Alt are
+-- pressed all day without Super. So send only while Super matters, and only
+-- when what is held really changed.
 hl.on("input.keyboard.key", function(keycode, _timestamp, state)
-  log("key event keycode=" .. tostring(keycode) .. " state=" .. tostring(state) .. " submap=" .. tostring(hl.get_current_submap()))
+  if not WATCHED[keycode] then return end
+  down[keycode] = (state == 1)
 
-  if keycode == SUPER_L or keycode == SUPER_R then
-    super_down = (state == 1)
-    if state == 0 then exit_if_super_released("super-release") end
-    return
+  local super_now = name_down("SUPER")
+  if not super_now and not super_sent then return end
+
+  if super_now then
+    local set = held_set(name_down)
+    if set == last_sent then return end
+    send("held>>" .. set)
+    last_sent = set
+  else
+    send("up")
+    last_sent = ""
   end
-
-  local mod_name = MOD_KEYCODES[keycode]
-  if mod_name and hl.get_current_submap() == "super_hint" then
-    held[mod_name] = (state == 1)
-    fire("omarchy-super-hint-show " .. held_mods_args())
-  elseif not mod_name and state == 1 and hl.get_current_submap() == "super_hint" then
-    -- Remember the last real (non-modifier) key pressed while the hint was
-    -- open, so the NEXT time it's shown it can display what that command
-    -- was. This only observes -- it never binds/intercepts the key, so it
-    -- can't affect whether the real action fires (that's still entirely
-    -- Hyprland's own submap_universal dispatch, untouched). Plain local
-    -- file write, no exec/IPC, same as the debug log -- safe in this hot
-    -- path for the same reason that logging already is.
-    local f = io.open(last_key_path, "w")
-    if f then
-      f:write(tostring(keycode) .. "\t" .. held_mods_args() .. "\n")
-      f:close()
-    end
-
-    -- A real key was pressed, so the user already knows what they want --
-    -- dismiss the hint even though Super is still held (e.g. holding Super
-    -- and tapping Left repeatedly). Leaving the submap is enough: the
-    -- keybinds.submap handler fires the hide, and every real bind is
-    -- submap_universal so it works the same in the default submap. The
-    -- hint won't come back until Super itself is pressed again.
-    log("non-modifier key while hint open -> DISPATCHING RESET")
-    hl.dispatch(hl.dsp.submap("reset"))
-    return
-  end
-
-  exit_if_super_released("other-key")
+  super_sent = super_now
 end)
+
+-- The shell's watchdog asks this every second while the hint shows, so a lost
+-- release (VT switch, keyboard unplugged mid-hold) cannot leave it up. Reached
+-- with Hyprland.dispatch("kris_super_hint_state()"): no process.
+
+local function really_down(name)
+  for _, keysym in ipairs(BY_NAME[name].keysyms) do
+    if hl.is_key_down(keysym) then return true end
+  end
+  return false
+end
+
+function kris_super_hint_state()
+  if really_down("SUPER") then
+    return hl.dsp.event("superhint>>held>>" .. held_set(really_down))
+  end
+  down, super_sent, last_sent = {}, false, ""
+  return hl.dsp.event("superhint>>up")
+end
+
+-- ---------------------------------------------------------------- history
+--
+-- Every binding with a description that uses Super gets a silent twin on the
+-- same keys that only reports it ran. The real binding is made exactly as
+-- before. The twin copies every option that decides when the real one fires
+-- (release, repeating, long press, device, ...), so it fires when it does; it
+-- is non-consuming, so whether the key reaches the app is still the real
+-- binding's call. It has no description, so the keybindings menu and
+-- `omarchy-menu-keybindings` skip it.
+--
+-- o.rebind, o.bind_hold and a user's unbind-then-bind all go through o.bind,
+-- so they are covered; unbinding a chord removes both. Bindings Omarchy makes
+-- with hl.bind directly never show in history.
+
+local function split_keys(keys)
+  local modmask, key = 0, ""
+  for part in string.gmatch(tostring(keys or ""), "[^+]+") do
+    local value = part:gsub("^%s+", ""):gsub("%s+$", "")
+    local bit = MODIFIER_BITS[string.upper(value)]
+    if bit then
+      modmask = modmask | bit
+    else
+      key = value
+    end
+  end
+  return modmask, key
+end
+
+local function recordable(modmask, key, description, options)
+  if not description or description == "" then return false end
+  if modmask & MODIFIER_BITS.SUPER == 0 then return false end
+  -- Mouse buttons and wheel ("mouse:272", "mouse_down"); the plugin's
+  -- SuperHintModel.isMouseKey reads Omarchy's names for them the same way.
+  if key == "" or string.lower(key):find("mouse", 1, true) then return false end
+  if options.click or options.drag then return false end
+  return true
+end
+
+local original_bind = o.bind
+
+o.bind = function(keys, description, dispatcher, options)
+  local result = original_bind(keys, description, dispatcher, options)
+
+  local opts = options or {}
+  local modmask, key = split_keys(keys)
+  if recordable(modmask, key, description, opts) then
+    local twin = {}
+    for name, value in pairs(opts) do
+      if name ~= "description" and name ~= "desc" then twin[name] = value end
+    end
+    twin.non_consuming = true
+    twin.transparent = true
+
+    local text = tostring(description):gsub("[\r\n]+", " ")
+    local message = "ran>>" .. modmask .. ">>" .. key .. ">>" .. text
+    hl.bind(keys, function() send(message) end, twin)
+  end
+
+  return result
+end
+
+-- ---------------------------------------------------------------- surface
+--
+-- The overlay maps a fresh layer surface on each Super press; without this it
+-- would get Hyprland's layer fade or slide every time (Omarchy's own rule in
+-- default/hypr/apps/omarchy-shell.lua lists only its own namespaces).
+hl.layer_rule({ match = { namespace = "^kris-super-hint$" }, no_anim = true, animation = "none" })

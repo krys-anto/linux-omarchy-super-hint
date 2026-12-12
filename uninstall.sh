@@ -1,65 +1,63 @@
 #!/bin/bash
-# Removes the Super Hint install created by install.sh: unlinks the plugin
-# (via Omarchy, so shell.json is cleaned up too) and drops the hypr/ and
-# bin/ symlinks.
-#
-# Only symlinks pointing back into THIS repo are touched, so this can never
-# delete a file you wrote by hand or a link to a different checkout.
+# Removes what install.sh set up, and the line that loads Super Hint from
+# hyprland.lua. Only links pointing back into THIS repo are touched, so this
+# never deletes a file you wrote or a link to a different checkout.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$repo_dir/settings.sh"
 
-plugin_id=kirality.super-hint
-plugin_dst=~/.config/omarchy/plugins/$plugin_id
-
-# Prefer Omarchy's own remover: it disables the plugin in shell.json first,
-# unlinks the symlink, and rescans the shell -- all the bookkeeping this
-# script would otherwise have to duplicate. --yes because the confirmation
-# belongs to whoever ran uninstall.sh, not to a second prompt.
-if [[ -L "$plugin_dst" ]]; then
-  if [[ "$(readlink "$plugin_dst")" == "$repo_dir/omarchy/plugins/$plugin_id" ]]; then
-    omarchy plugin remove "$plugin_id" --yes
-  else
-    echo "skip: $plugin_dst links to $(readlink "$plugin_dst"), not this repo" >&2
-  fi
-elif [[ -e "$plugin_dst" ]]; then
-  echo "skip: $plugin_dst is not a symlink (remove it by hand if you mean to)" >&2
-else
-  echo "not linked: $plugin_dst"
-fi
-
-unlink_if_ours() {
+# True when $1 is a link to $2 (this repo's copy). Otherwise says why it is
+# left alone, and is false.
+links_here() {
   local dst="$1" want="$2"
-  if [[ ! -L "$dst" ]]; then
-    if [[ -e "$dst" ]]; then
-      echo "skip: $dst is not a symlink (remove it by hand if you mean to)" >&2
-    else
-      echo "not linked: $dst"
-    fi
-    return
-  fi
-  if [[ "$(readlink "$dst")" != "$want" ]]; then
+  if [[ -L "$dst" && "$(readlink "$dst")" == "$want" ]]; then
+    return 0
+  elif [[ -L "$dst" ]]; then
     echo "skip: $dst links to $(readlink "$dst"), not this repo" >&2
-    return
+  elif [[ -e "$dst" ]]; then
+    echo "skip: $dst is not a symlink (remove it by hand if you mean to)" >&2
+  else
+    echo "not linked: $dst"
   fi
-  rm -f "$dst"
-  echo "unlinked: $dst"
+  return 1
 }
 
-unlink_if_ours ~/.config/hypr/super-hint.lua "$repo_dir/hypr/super-hint.lua"
-unlink_if_ours ~/.config/hypr/super-hint-patch.lua "$repo_dir/hypr/super-hint-patch.lua"
-unlink_if_ours ~/.local/bin/omarchy-super-hint-data "$repo_dir/bin/omarchy-super-hint-data"
-unlink_if_ours ~/.local/bin/omarchy-super-hint-show "$repo_dir/bin/omarchy-super-hint-show"
-unlink_if_ours ~/.local/bin/omarchy-super-hint-hide "$repo_dir/bin/omarchy-super-hint-hide"
+# 1. Stop Hyprland loading it, first: its bindings' silent twins go with it.
+#    Drops every line of hyprland-line.lua (matched with spaces trimmed) and
+#    one blank line after the require; the old file is kept as a backup.
+if hyprland_loads_it; then
+  backup="$hypr_config.bak.$(date +%s)"
+  cp "$hypr_config" "$backup"
+  # Written beside it and moved over only when awk succeeded, so a failure
+  # never leaves hyprland.lua half written.
+  awk -v require_text="$require_line" "$awk_trim"'
+    NR == FNR { if (trim($0) != "") ours[trim($0)] = 1; next }
+    { text = trim($0) }
+    text in ours { after_require = (text == require_text); next }
+    after_require && text == "" { after_require = 0; next }
+    { after_require = 0; print }
+  ' "$load_lines" "$backup" >"$hypr_config.new"
+  mv "$hypr_config.new" "$hypr_config"
+  echo "removed from $hypr_config (backup: $backup)"
+  omarchy restart hyprctl >/dev/null 2>&1 || echo "Reload Hyprland when you can: omarchy restart hyprctl" >&2
+else
+  echo "not loaded: $hypr_config has no Super Hint line"
+fi
+
+# 2. The plugin, through Omarchy's own remover: it disables it in shell.json,
+#    unlinks the folder and rescans the shell. --yes: running this script was
+#    the confirmation.
+if links_here "$plugin_dst" "$plugin_src"; then
+  omarchy plugin remove "$plugin_id" --yes
+fi
+
+# 3. The Hyprland file.
+if links_here "$hypr_dst" "$hypr_src"; then
+  rm -f "$hypr_dst"
+  echo "unlinked: $hypr_dst"
+fi
 
 echo
-echo "One manual step remains -- the same one install.sh does not automate,"
-echo "because it edits personal config that has your own content in it:"
-echo
-echo "1. In ~/.config/hypr/hyprland.lua, delete these two lines:"
-echo '     require("hypr.super-hint-patch")'
-echo '     require("hypr.super-hint")'
-echo
-echo "Then reload Hyprland ('hyprctl reload'). Leaving them in place after the"
-echo "files are gone makes Hyprland's config fail to load, so do this before"
-echo "the next reload, not after."
+echo "Kept: what was run lately, in $state_dir/"
+echo "(delete it if you won't reinstall)."

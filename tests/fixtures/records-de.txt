@@ -1,0 +1,31 @@
+SUPER + K                           → Tastenkürzel	lua	hl.dsp.global("omarchy:menu.learn.keybindings")
+SUPER + SPACE                       → Omarchy-Menü	lua	hl.dsp.global("omarchy:menu.root")
+SUPER + RETURN                      → Terminal	exec	omarchy-launch-terminal
+SUPER SHIFT + RETURN                → Browser	exec	omarchy-launch-browser
+SUPER SHIFT + F                     → Dateimanager	exec	omarchy-launch-files
+SUPER + W / SUPER + Q               → Fenster schließen	lua	hl.dsp.window.close()
+SUPER CTRL + L                      → System sperren	exec	omarchy-system-lock
+SUPER + T                           → Fenster schwebend/kachelnd umschalten	lua	hl.dsp.window.float({ action = "toggle" })
+SUPER + C                           → Universell kopieren		
+PRINT                               → Screenshot	exec	omarchy-capture-screenshot
+SUPER SHIFT + B                     → Browser	exec	omarchy-launch-browser
+SUPER + 0                           → Zu Arbeitsbereich 10 wechseln	lua	o.workspaces.focus(10)
+SUPER + 1                           → Zu Arbeitsbereich 1 wechseln	lua	o.workspaces.focus(1)
+SUPER + 2                           → Zu Arbeitsbereich 2 wechseln	lua	o.workspaces.focus(2)
+SUPER + 9                           → Zu Arbeitsbereich 9 wechseln	lua	o.workspaces.focus(9)
+SUPER + TAB                         → Nächster Arbeitsbereich	lua	hl.dsp.focus({ workspace = "m+1" })
+SUPER SHIFT + LEFT                  → Fenster nach links tauschen	lua	hl.dsp.window.swap({ direction = "l" })
+SUPER + DOWN                        → Fenster darunter fokussieren	lua	hl.dsp.focus({ direction = "d" })
+SUPER + LEFT                        → Linkes Fenster fokussieren	lua	hl.dsp.focus({ direction = "l" })
+SUPER + RIGHT                       → Rechtes Fenster fokussieren	lua	hl.dsp.focus({ direction = "r" })
+SUPER + UP                          → Fenster darüber fokussieren	lua	hl.dsp.focus({ direction = "u" })
+SUPER + LEFT MOUSE BUTTON           → Fenster verschieben	lua	hl.dsp.window.drag()
+SUPER + MINUS                       → Fenster nach links erweitern	lua	hl.dsp.window.resize({ relative = true, x = -100, y = 0 })
+SUPER + EQUAL                       → Fenster nach links verkleinern	lua	hl.dsp.window.resize({ relative = true, x = 100, y = 0 })
+SUPER SHIFT + MINUS                 → Fenster nach oben verkleinern	lua	hl.dsp.window.resize({ relative = true, x = 0, y = -100 })
+SUPER + COMMA                       → Letzte Benachrichtigung verwerfen, aufrufen oder fokussieren	lua	hl.dsp.global("omarchy:ipc.notifications.act")
+SUPER SHIFT + Q / XF86Calculator    → Taschenrechner	exec	omacalc
+SUPER ALT + LEFT                    → Fenster zur linken Gruppe verschieben	lua	hl.dsp.window.move({ into_group = "l" })
+SUPER ALT + TAB                     → Nächstes Fenster in Gruppe	lua	hl.dsp.group.next()
+SUPER CTRL + LEFT                   → Fokus in Gruppe nach links	lua	hl.dsp.group.prev()
+SUPER CTRL + RIGHT                  → Fokus in Gruppe nach rechts	lua	hl.dsp.group.next()

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "kris.super-hint",
+  "name": "Super Hint",
+  "version": "2.0.0",
+  "author": "kris",
+  "description": "While Super is held: an edge round the target window, then a small keybinding hint along the bottom",
+  "kinds": [
+    "overlay"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "SuperHint.qml"
+  }
+}
