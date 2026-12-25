@@ -47,6 +47,8 @@ Item {
   property bool historyLoaded: false
 
   // The edge, in this overlay's coordinates: { x, y, width, height, fullscreen }.
+  // Null (no edge) from opening until targetSettle has fresh measurements, so
+  // the edge appears once, in place, and never grows from a placeholder size.
   property var target: null
 
   readonly property var hintLayer: Model.layerFor(rows, held)
@@ -117,7 +119,6 @@ Item {
       if (root.phase === "idle") {
         root.phase = "edge"
         showTimer.restart()
-        root.updateTarget()
         root.refreshTargetNow()
         if (root.rows.length === 0) root.loadListIfDue()
       }
@@ -140,6 +141,7 @@ Item {
     root.phase = "idle"
     root.held = ["SUPER"]
     root.demo = false
+    root.target = null
     showTimer.stop()
     demoTimer.stop()
   }
@@ -224,6 +226,12 @@ Item {
     x = Math.max(0, x)
     y = Math.max(0, y)
     root.target = { x: x, y: y, width: right - x, height: bottom - y, fullscreen: false }
+  }
+
+  // The overlay got its real size or monitor: re-measure an edge already set.
+  // Called through Qt.callLater, so width, height and edgeWidth are all new.
+  function remeasureTarget() {
+    if (root.active && root.target) root.updateTarget()
   }
 
   // Windows only: OverlayWindow refreshes the monitors itself as it opens.
@@ -379,7 +387,6 @@ Item {
       root.held = Model.parseModifiers("SUPER " + mods)
       root.demo = true
       root.phase = "showing"
-      root.updateTarget()
       root.refreshTargetNow()
       if (root.rows.length === 0) root.loadListIfDue()
       demoTimer.restart()
@@ -402,7 +409,9 @@ Item {
     // moves focus (v1 found Super+arrow focus broke without this).
     mask: Region {}
 
-    onTargetMonitorChanged: if (root.active) root.updateTarget()
+    onTargetMonitorChanged: Qt.callLater(root.remeasureTarget)
+    onWidthChanged: Qt.callLater(root.remeasureTarget)
+    onHeightChanged: Qt.callLater(root.remeasureTarget)
 
     // The edge round the target.
     Item {
