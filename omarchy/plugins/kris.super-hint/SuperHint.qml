@@ -196,14 +196,28 @@ Item {
 
   // ------------------------------------------------------------- target
 
-  // The focused window (Hyprland.activeToplevel), relative to the monitor this
+  // The focused window as Hyprland knows it. Quickshell's Hyprland.activeToplevel
+  // stays empty after a shell start until the focus first moves; until then,
+  // look up the window Wayland says is active (as kris.active-window does).
+  function focusedWindow() {
+    if (Hyprland.activeToplevel) return Hyprland.activeToplevel
+    var active = ToplevelManager.activeToplevel
+    if (!active) return null
+    var windows = Hyprland.toplevels.values
+    for (var i = 0; i < windows.length; i++) {
+      if (windows[i].wayland === active) return windows[i]
+    }
+    return null
+  }
+
+  // The focused window (focusedWindow), relative to the monitor this
   // overlay is on. A real full screen (mode bit 2; "Full width" only
   // maximizes), no window, or a window on another monitor: the whole monitor.
   function updateTarget() {
     var whole = { x: 0, y: 0, width: panel.width, height: panel.height, fullscreen: false }
     var monitor = panel.targetMonitor
     var monitorIpc = monitor && monitor.lastIpcObject ? monitor.lastIpcObject : null
-    var window = Hyprland.activeToplevel
+    var window = root.focusedWindow()
     if (!window || !monitorIpc || window.monitor !== monitor) {
       root.target = whole
       return
@@ -231,6 +245,7 @@ Item {
   // No edge until the next measurement; one already on its way is dropped.
   function forgetTarget() {
     root.target = null
+    targetRefresh.stop()
     targetSettle.stop()
   }
 
@@ -240,8 +255,10 @@ Item {
     if (root.active && root.target) root.updateTarget()
   }
 
-  // Windows only: OverlayWindow refreshes the monitors itself as it opens.
+  // Monitors too: OverlayWindow refreshes them when it first opens, but not
+  // when it reopens, and the edge is placed relative to its monitor.
   function refreshTargetNow() {
+    Hyprland.refreshMonitors()
     Hyprland.refreshToplevels()
     targetSettle.restart()
   }
