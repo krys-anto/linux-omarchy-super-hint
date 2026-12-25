@@ -47,8 +47,9 @@ Item {
   property bool historyLoaded: false
 
   // The edge, in this overlay's coordinates: { x, y, width, height, fullscreen }.
-  // Null (no edge) from opening until targetSettle has fresh measurements, so
-  // the edge appears once, in place, and never grows from a placeholder size.
+  // Null (no edge) from opening (or moving to another monitor) until
+  // targetSettle has fresh measurements, so the edge appears once, in place,
+  // and never grows from a placeholder size.
   property var target: null
 
   readonly property var hintLayer: Model.layerFor(rows, held)
@@ -141,7 +142,7 @@ Item {
     root.phase = "idle"
     root.held = ["SUPER"]
     root.demo = false
-    root.target = null
+    root.forgetTarget()
     showTimer.stop()
     demoTimer.stop()
   }
@@ -169,7 +170,6 @@ Item {
       switch (name) {
       case "focusedmonv2":
         panel.remap()
-        targetRefresh.restart()
         break
       case "fullscreen": case "openwindow": case "closewindow": case "movewindowv2":
       case "activewindowv2": case "workspacev2": case "changefloatingmode":
@@ -226,6 +226,12 @@ Item {
     x = Math.max(0, x)
     y = Math.max(0, y)
     root.target = { x: x, y: y, width: right - x, height: bottom - y, fullscreen: false }
+  }
+
+  // No edge until the next measurement; one already on its way is dropped.
+  function forgetTarget() {
+    root.target = null
+    targetSettle.stop()
   }
 
   // The overlay got its real size or monitor: re-measure an edge already set.
@@ -409,13 +415,20 @@ Item {
     // moves focus (v1 found Super+arrow focus broke without this).
     mask: Region {}
 
+    // Reopening, by the remap above or by OverlayWindow itself (a monitor was
+    // unplugged): the old edge is no good, measure again where it lands.
+    onRemappingChanged: {
+      if (!panel.remapping) return
+      root.forgetTarget()
+      targetRefresh.restart()
+    }
     onTargetMonitorChanged: Qt.callLater(root.remeasureTarget)
     onWidthChanged: Qt.callLater(root.remeasureTarget)
     onHeightChanged: Qt.callLater(root.remeasureTarget)
 
     // The edge round the target.
     Item {
-      visible: root.active && root.target !== null
+      visible: root.target !== null
       x: root.target ? root.target.x : 0
       y: root.target ? root.target.y : 0
       width: root.target ? root.target.width : 0
@@ -438,9 +451,10 @@ Item {
       }
     }
 
-    // Top centre: what was run lately, newest first, fading.
+    // Top centre: what was run lately, newest first, fading. Waits for the
+    // target, which decides its height (historyTop).
     Row {
-      visible: root.panelsShown && root.historyItems.length > 0
+      visible: root.panelsShown && root.target !== null && root.historyItems.length > 0
       anchors.horizontalCenter: parent.horizontalCenter
       y: root.historyTop
       spacing: root.s(8)

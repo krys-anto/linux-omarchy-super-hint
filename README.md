@@ -3,14 +3,14 @@
 An [Omarchy](https://omarchy.org) shell plugin that shows what Super does while you hold it,
 without covering the middle of the screen.
 
-- **At once:** an edge lights round the window Super will act on (the whole screen for a
+- **Almost at once:** an edge lights round the window Super will act on (the whole screen for a
   full-screen app), so you can see the target.
 - **After 300 ms held:** small panels along the bottom: apps on the left, navigation and windows
   in the centre, utilities on the right. What is held sits bottom-left; the last few things you
   ran sit top-centre.
 - **Add Shift, Ctrl or Alt:** every panel switches to that layer. With bare Super, the apps panel
   also lists the Super+Shift apps, marked ⇧.
-- **A quick Super+key** only flashes the edge; the panels never appear.
+- **A quick Super+key** flashes the edge at most; the panels never appear.
 
 It shows on the focused monitor only, sizes itself to that monitor, and never takes a key or a
 click. The bindings come from Omarchy's own list (`omarchy-menu-keybindings --records`, as
